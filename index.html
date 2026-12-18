@@ -56,7 +56,7 @@
   const tg = window.Telegram?.WebApp;
   if (tg) { tg.ready(); tg.expand(); }
 
-  const DB_URL = 'https://firebasedatabase.app';
+  const DB_URL = 'https://movie-wheel-99f89-default-rtdb.europe-west1.firebasedatabase.app';
   const colors = ['#ef4444','#f59e0b','#10b981','#3b82f6','#8b5cf6','#ec4899','#14b8a6','#f97316'];
   let items = [];
   let angle = 0;
@@ -68,6 +68,7 @@
     statusEl.textContent = 'Синхронизация...';
     try {
       const res = await fetch(DB_URL);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
       if (Array.isArray(data)) {
         items = data.filter(Boolean);
@@ -77,7 +78,7 @@
       }
       statusEl.textContent = 'Список синхронизирован';
     } catch (e) {
-      statusEl.textContent = 'Ошибка подключения к базе';
+      statusEl.textContent = 'Ошибка базы: ' + e.message;
     }
     render();
   }
@@ -85,14 +86,15 @@
   async function saveItems(silent = false) {
     if (!silent) statusEl.textContent = 'Сохранение...';
     try {
-      await fetch(DB_URL, {
+      const res = await fetch(DB_URL, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(items)
       });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
       if (!silent) statusEl.textContent = 'Сохранено для двоих';
     } catch (e) {
-      statusEl.textContent = 'Ошибка сохранения';
+      statusEl.textContent = 'Ошибка сохранения: ' + e.message;
     }
   }
 
@@ -107,11 +109,13 @@
 
     if (n === 0) return;
     const step = 360 / n;
+    const ns = 'http://w3.org';
 
     items.forEach((name, i) => {
       if (n === 1) {
-        const c = document.createElementNS('http://w3.org', 'circle');
-        c.setAttribute('r', '98'); c.setAttribute('fill', colors[0]);
+        const c = document.createElementNS(ns, 'circle');
+        c.setAttribute('r', '98');
+        c.setAttribute('fill', colors[0]);
         svg.appendChild(c);
       } else {
         const a1 = (i * step - 90) * Math.PI / 180;
@@ -119,14 +123,14 @@
         const x1 = 98 * Math.cos(a1), y1 = 98 * Math.sin(a1);
         const x2 = 98 * Math.cos(a2), y2 = 98 * Math.sin(a2);
         const large = step > 180 ? 1 : 0;
-        const path = document.createElementNS('http://w3.org', 'path');
+        const path = document.createElementNS(ns, 'path');
         path.setAttribute('d', `M0,0 L${x1},${y1} A98,98 0 ${large},1 ${x2},${y2} Z`);
         path.setAttribute('fill', colors[i % colors.length]);
         svg.appendChild(path);
       }
 
       const mid = (i + 0.5) * step - 90;
-      const txt = document.createElementNS('http://w3.org', 'text');
+      const txt = document.createElementNS(ns, 'text');
       txt.setAttribute('x', n === 1 ? '0' : '54');
       txt.setAttribute('y', '3');
       txt.setAttribute('fill', '#fff');
@@ -192,7 +196,6 @@
     }, 4050);
   };
 
-  // Автообновление каждые 5 секунд, если колесо не крутится
   setInterval(() => {
     if (!spinning && document.activeElement !== document.getElementById('inp')) {
       loadItems();
