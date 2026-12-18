@@ -16,9 +16,10 @@
   }
   * { box-sizing: border-box; }
   body { margin: 0; padding: 16px; font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: var(--bg); color: var(--text); }
-  .wheel-box { position: relative; width: 280px; height: 280px; margin: 4px auto 14px; }
+  .wheel-box { position: relative; width: 280px; height: 280px; margin: 4px auto 12px; }
   .pin { position: absolute; top: -8px; left: 50%; transform: translateX(-50%); width: 0; height: 0; border-left: 11px solid transparent; border-right: 11px solid transparent; border-top: 20px solid #ef4444; z-index: 2; }
   svg { width: 100%; height: 100%; transition: transform 4s cubic-bezier(.15,.85,.25,1); }
+  .status { text-align: center; font-size: 12px; color: var(--hint); min-height: 16px; margin-bottom: 6px; }
   .result { text-align: center; font-size: 18px; font-weight: 700; min-height: 26px; margin-bottom: 12px; color: #34d399; }
   .row { display: flex; gap: 8px; margin-bottom: 12px; }
   button { border: 0; border-radius: 12px; padding: 12px 16px; font-size: 15px; font-weight: 600; cursor: pointer; background: var(--btn); color: var(--btn-text); }
@@ -32,6 +33,7 @@
 </style>
 </head>
 <body>
+  <div class="status" id="status">Загрузка списка...</div>
   <div class="wheel-box">
     <div class="pin"></div>
     <svg id="wheel" viewBox="-100 -100 200 200"></svg>
@@ -39,8 +41,8 @@
   <div class="result" id="result"></div>
 
   <div class="row">
-    <button class="spin-btn" id="spinBtn">Крутить колесо</button>
-    <button class="sec" id="shareBtn" title="Отправить список в чат">Поделиться</button>
+    <button class="spin-btn" id="spinBtn" disabled>Крутить колесо</button>
+    <button class="sec" id="syncBtn" title="Обновить из базы">↻</button>
   </div>
 
   <div class="row">
@@ -54,29 +56,44 @@
   const tg = window.Telegram?.WebApp;
   if (tg) { tg.ready(); tg.expand(); }
 
+  const DB_URL = 'https://firebasedatabase.app';
   const colors = ['#ef4444','#f59e0b','#10b981','#3b82f6','#8b5cf6','#ec4899','#14b8a6','#f97316'];
-  let items = ['Интерстеллар', 'Время приключений', 'Офис', 'Дюна'];
+  let items = [];
   let angle = 0;
   let spinning = false;
 
-  // Загрузка из ссылки startapp или локальной памяти
-  function loadItems() {
-    const startParam = tg?.initDataUnsafe?.start_param;
-    if (startParam) {
-      try {
-        const decoded = decodeURIComponent(escape(atob(startParam.replace(/-/g, '+').replace(/_/g, '/'))));
-        const parsed = JSON.parse(decoded);
-        if (Array.isArray(parsed) && parsed.length) { items = parsed; saveItems(); return; }
-      } catch (e) {}
+  const statusEl = document.getElementById('status');
+
+  async function loadItems() {
+    statusEl.textContent = 'Синхронизация...';
+    try {
+      const res = await fetch(DB_URL);
+      const data = await res.json();
+      if (Array.isArray(data)) {
+        items = data.filter(Boolean);
+      } else if (data === null) {
+        items = ['Интерстеллар', 'Время приключений', 'Офис', 'Дюна'];
+        await saveItems(true);
+      }
+      statusEl.textContent = 'Список синхронизирован';
+    } catch (e) {
+      statusEl.textContent = 'Ошибка подключения к базе';
     }
-    const saved = localStorage.getItem('movie_wheel_items');
-    if (saved) {
-      try { const parsed = JSON.parse(saved); if (parsed.length) items = parsed; } catch (e) {}
-    }
+    render();
   }
 
-  function saveItems() {
-    localStorage.setItem('movie_wheel_items', JSON.stringify(items));
+  async function saveItems(silent = false) {
+    if (!silent) statusEl.textContent = 'Сохранение...';
+    try {
+      await fetch(DB_URL, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(items)
+      });
+      if (!silent) statusEl.textContent = 'Сохранено для двоих';
+    } catch (e) {
+      statusEl.textContent = 'Ошибка сохранения';
+    }
   }
 
   function render() {
@@ -126,26 +143,30 @@
     });
   }
 
-  document.getElementById('addBtn').onclick = () => {
+  document.getElementById('addBtn').onclick = async () => {
     const inp = document.getElementById('inp');
     const val = inp.value.trim();
-    if (!val) return;
+    if (!val || spinning) return;
     items.push(val);
     inp.value = '';
-    saveItems();
     render();
+    await saveItems();
   };
 
   document.getElementById('inp').onkeydown = (e) => {
     if (e.key === 'Enter') document.getElementById('addBtn').click();
   };
 
-  document.getElementById('list').onclick = (e) => {
+  document.getElementById('list').onclick = async (e) => {
     if (e.target.classList.contains('del') && !spinning) {
       items.splice(Number(e.target.dataset.i), 1);
-      saveItems();
       render();
+      await saveItems();
     }
+  };
+
+  document.getElementById('syncBtn').onclick = () => {
+    if (!spinning) loadItems();
   };
 
   document.getElementById('spinBtn').onclick = () => {
@@ -171,24 +192,14 @@
     }, 4050);
   };
 
-  // Замените BOT_USERNAME и APP_NAME на свои из @BotFather
-  const BOT_USERNAME = 'ваш_бот';
-  const APP_NAME = 'wheel';
-
-  document.getElementById('shareBtn').onclick = () => {
-    const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(items))))
-      .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    const url = `https://t.me{BOT_USERNAME}/${APP_NAME}?startapp=${b64}`;
-    if (tg?.openTelegramLink) {
-      tg.openTelegramLink(`https://t.me{encodeURIComponent(url)}&text=${encodeURIComponent('Крутим колесо фильмов!')}`);
-    } else {
-      navigator.clipboard?.writeText(url);
-      alert('Ссылка скопирована:\n' + url);
+  // Автообновление каждые 5 секунд, если колесо не крутится
+  setInterval(() => {
+    if (!spinning && document.activeElement !== document.getElementById('inp')) {
+      loadItems();
     }
-  };
+  }, 5000);
 
   loadItems();
-  render();
 </script>
 </body>
 </html>
